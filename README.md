@@ -1,11 +1,15 @@
 # helm-superset-trino-keycloak
 
+> **⚠ WARNING: Proof of concept — Not suitable for production**
+>
+> This chart is a proof of concept created for evaluation and learning purposes. It has not been security-audited, has no official support, and may contain insecure or incomplete configurations. **Use in production environments is strongly discouraged.**
+
 Composite Helm chart that deploys the full data analytics stack in a single release:
 
 | Component | Source |
 |-----------|--------|
 | **Trino** | Chart dependency — `trinodb.github.io/charts` 1.41.0 |
-| **Apache Superset** | Chart dependency — `apache.github.io/superset` 0.15.1 |
+| **Apache Superset** | Chart dependency — `apache.github.io/superset` 0.15.2 |
 | **PostgreSQL** | Custom template (backend for Superset) |
 | **Redis** | Custom template (backend for Superset) |
 | **Keycloak Ingress** | Custom template (Keycloak app deployed separately) |
@@ -116,6 +120,8 @@ helm template . -f values.yaml
 
 ## Troubleshooting
 
+### Superset
+
 ### Init-db job fails with `ModuleNotFoundError: No module named 'psycopg2'`
 
 Already handled in this chart: the `bootstrapScript` in `values.yaml` installs `psycopg2-binary`, `trino`, `authlib` and `mysqlclient` before Superset starts. See [upstream discussion](https://github.com/apache/superset/discussions/31431).
@@ -145,6 +151,60 @@ If basic authentication (username/password) is also required:
         "password": "<password>"
     }
 }
+```
+
+### Trino
+
+Trino seems to not accept PASSWORD authentication if SSL is not enable. To solve this a kestore is mandatory and need to be configured.
+
+Generate keystore.
+
+```bash
+keytool -genkeypair \
+  -alias trino \
+  -keyalg RSA \
+  -keysize 2048 \
+  -keystore keystore.jks \
+  -storepass mi_password_fuerte \
+  -keypass mi_password_fuerte \
+  -validity 3650 \
+  -dname "CN=trino, OU=IT, O=Empresa, L=Madrid, C=ES" \
+  -ext "SAN=dns:trino,dns:trino.trino,dns:trino.trino.svc,dns:trino.trino.svc.cluster.local,dns:localhost,ip:127.0.0.1"
+```
+
+Generate the secret
+
+```bash
+kubectl create secret generic trino-keystore --from-file=keystore.jks=keystore.jks -n trino
+```
+
+In values.yaml inside server add
+
+```yaml
+  config:
+    path: /etc/trino
+    https:
+      enabled: true
+      port: 8443
+      keystore:
+        path: /etc/trino/keystore/keystore.jks
+
+coordinator:
+  additionalVolumes:
+    - name: keystore-volume
+      secret:
+        secretName: trino-keystore        
+```
+
+For some reason I haven't found a place to put keystorage key in values yaml. As a temporal fix, add this lines in *configmap-coordinator.yaml*
+
+```yaml
+  config.properties: |
+    coordinator=true
+    ...
+    http-server.https.keystore.key=mi_password_fuerte
+    http-server.authentication.allow-insecure-over-http=true
+    internal-communication.shared-secret=trino-password-authentication
 ```
 
 ---

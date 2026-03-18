@@ -10,6 +10,6 @@ dependencies:
     repository: "https://trinodb.github.io/charts/"
     condition: trino.enabled
   - name: superset
-    version: "0.15.1"
+    version: "0.15.2"
     repository: "https://apache.github.io/superset"
     condition: superset.enabled
