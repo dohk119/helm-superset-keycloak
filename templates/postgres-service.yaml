@@ -1,0 +1,14 @@
+{{- if .Values.infra.postgres.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "superset-trino-keycloak.postgresServiceName" . }}
+spec:
+  type: {{ .Values.infra.postgres.service.type }}
+  ports:
+    - port: {{ .Values.infra.postgres.service.port }}
+      targetPort: 5432
+      protocol: TCP
+  selector:
+    app: {{ include "superset-trino-keycloak.postgresServiceName" . }}
+{{- end }}

@@ -1,0 +1,20 @@
+Superset + Trino + Keycloak stack deployed successfully!
+
+Components:
+  - Trino:    http{{ if .Values.trino.ingress.enabled }}s{{ end }}://{{ (first .Values.trino.ingress.hosts).host }}
+  - Superset: https://{{ (first .Values.superset.ingress.hosts) }}
+  - Keycloak: https://{{ .Values.keycloak.ingress.host }} (external — deploy separately)
+
+Infrastructure:
+  - PostgreSQL: {{ include "superset-trino-keycloak.postgresServiceName" . }}:{{ .Values.infra.postgres.service.port }}
+  - Redis:      {{ include "superset-trino-keycloak.redisServiceName" . }}:{{ .Values.infra.redis.service.port }}
+
+Next steps:
+  1. Ensure Keycloak is deployed and the realm-export.json is imported.
+  2. If keycloak.tls.crt/key are empty, create the TLS secret manually:
+       kubectl create secret tls {{ .Values.keycloak.ingress.tlsSecretName }} \
+         --cert=keycloak.crt --key=keycloak.key -n {{ .Release.Namespace }}
+  3. If supersetTls.crt/key are empty, create the Superset TLS secret manually:
+       kubectl create secret tls {{ .Values.supersetTls.secretName }} \
+         --cert=superset.crt --key=superset.key -n {{ .Release.Namespace }}
+  4. Wait for the Superset init job to complete before accessing the UI.

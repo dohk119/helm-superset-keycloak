@@ -1,0 +1,36 @@
+{{- if .Values.infra.postgres.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "superset-trino-keycloak.postgresServiceName" . }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "superset-trino-keycloak.postgresServiceName" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "superset-trino-keycloak.postgresServiceName" . }}
+    spec:
+      containers:
+        - name: postgres
+          image: "{{ .Values.infra.postgres.image.repository }}:{{ .Values.infra.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.infra.postgres.image.pullPolicy }}
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: {{ .Values.infra.postgres.credentials.username }}
+            - name: POSTGRES_PASSWORD
+              value: {{ .Values.infra.postgres.credentials.password }}
+            - name: POSTGRES_DB
+              value: {{ .Values.infra.postgres.credentials.database }}
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: postgres-data
+          persistentVolumeClaim:
+            claimName: {{ include "superset-trino-keycloak.postgresServiceName" . }}-pvc
+{{- end }}

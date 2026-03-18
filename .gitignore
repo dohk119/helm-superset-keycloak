@@ -1,0 +1,25 @@
+# Helm
+charts/
+Chart.lock
+
+# TLS certificates and keys
+certs/*.crt
+certs/*.key
+certs/*.pem
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+
+# Environment files
+.env
+.env.local

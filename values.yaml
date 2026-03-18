@@ -1,0 +1,213 @@
+# =============================================================================
+# Trino Configuration
+# =============================================================================
+trino:
+  enabled: true
+
+  image:
+    tag: "478"
+
+  server:
+    workers: 2
+
+  additionalConfigProperties:
+    - http-server.process-forwarded=true
+
+  coordinator:
+    jvm:
+      maxHeapSize: "8G"
+
+  worker:
+    jvm:
+      maxHeapSize: "8G"
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+  ingress:
+    enabled: true
+    className: "nginx"
+    annotations: {}
+    hosts:
+      - host: "trino.192.168.49.2.nip.io"
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+
+# =============================================================================
+# Infrastructure: PostgreSQL + Redis (backend for Superset)
+# =============================================================================
+# IMPORTANT: infra.postgres.serviceName and infra.redis.serviceName must match
+# the values set in superset.supersetNode.connections.db_host and redis_host.
+infra:
+  postgres:
+    enabled: true
+    serviceName: "infra-postgres"  # Must match superset.supersetNode.connections.db_host
+    image:
+      repository: postgres
+      tag: "17.7"
+      pullPolicy: IfNotPresent
+    service:
+      type: ClusterIP
+      port: 5432
+    storage:
+      size: 1Gi
+      className: standard
+    credentials:
+      username: superset
+      password: superset
+      database: superset
+
+  redis:
+    enabled: true
+    serviceName: "infra-redis"  # Must match superset.supersetNode.connections.redis_host
+    image:
+      repository: redis
+      tag: "7.4"
+      pullPolicy: IfNotPresent
+    service:
+      port: 6379
+    security:
+      password: superset
+
+# =============================================================================
+# Keycloak Ingress + TLS
+# Keycloak itself must be deployed separately (e.g. from official quickstart).
+# This chart only manages the Ingress resource and TLS Secret for Keycloak.
+# =============================================================================
+keycloak:
+  ingress:
+    enabled: true
+    host: "keycloak.192.168.49.2.nip.io"
+    tlsSecretName: "keycloak-tls-secret"
+    servicePort: 8080
+    serviceName: "keycloak"
+  # Base64-encoded TLS certificate and private key for the Keycloak ingress.
+  # Generate with:
+  #   openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  #     -keyout keycloak.key -out keycloak.crt \
+  #     -subj "/CN=keycloak.$(minikube ip).nip.io"
+  #   base64 -w0 keycloak.crt  →  paste into tls.crt
+  #   base64 -w0 keycloak.key  →  paste into tls.key
+  tls:
+    crt: ""  # base64-encoded certificate (leave empty to create secret manually)
+    key: ""  # base64-encoded private key  (leave empty to create secret manually)
+
+# =============================================================================
+# Superset TLS
+# TLS certificate for the Superset ingress.
+# =============================================================================
+supersetTls:
+  # Base64-encoded TLS certificate and private key for the Superset ingress.
+  # Generate with:
+  #   openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  #     -keyout superset.key -out superset.crt \
+  #     -subj "/CN=superset.$(minikube ip).nip.io"
+  #   base64 -w0 superset.crt  →  paste into tls.crt
+  #   base64 -w0 superset.key  →  paste into tls.key
+  secretName: "superset-tls-secret"
+  crt: ""  # base64-encoded certificate (leave empty to create secret manually)
+  key: ""  # base64-encoded private key  (leave empty to create secret manually)
+
+# =============================================================================
+# Apache Superset Configuration (subchart values)
+# Full reference: https://github.com/apache/superset/blob/master/helm/superset/values.yaml
+# =============================================================================
+superset:
+  enabled: true
+
+  runAsUser: 0
+
+  # Install Python dependencies required for Trino connectivity and OAuth
+  bootstrapScript: |
+    #!/bin/bash
+    apt-get update && apt-get install -y \
+      python3-dev \
+      default-libmysqlclient-dev \
+      build-essential \
+      pkg-config
+
+    uv pip install \
+      authlib \
+      psycopg2-binary \
+      mysqlclient \
+      trino
+
+    if [ ! -f ~/bootstrap ]; then echo "Running Superset with uid {{ .Values.runAsUser }}" > ~/bootstrap; fi
+
+  # Keycloak OAuth2 integration
+  # Update client_id, client_secret and Keycloak URLs to match your realm configuration
+  configOverrides:
+    enable_oauth: |
+      from flask_appbuilder.security.manager import (AUTH_DB, AUTH_OAUTH)
+      AUTH_TYPE = AUTH_OAUTH
+      OAUTH_PROVIDERS = [
+          {
+                "name": "keycloak",
+                "icon": "fa-address-card",
+                "token_key": "access_token",
+                "remote_app": {
+                    "client_id": "superset-client",
+                    "client_secret": "superset-oauth-secret",
+                    "api_base_url": "https://keycloak.192.168.49.2.nip.io/realms/superset/protocol/",
+                    "client_kwargs": {"scope": "openid email profile", "verify": False },
+                    "request_token_url": None,
+                    "access_token_url": "https://keycloak.192.168.49.2.nip.io/realms/superset/protocol/openid-connect/token",
+                    "authorize_url": "https://keycloak.192.168.49.2.nip.io/realms/superset/protocol/openid-connect/auth",
+                    "jwks_uri": "https://keycloak.192.168.49.2.nip.io/realms/superset/protocol/openid-connect/certs",
+              }
+          }
+      ]
+      AUTH_ROLE_ADMIN = 'Admin'
+      AUTH_ROLE_PUBLIC = 'Public'
+      AUTH_USER_REGISTRATION = True
+      AUTH_USER_REGISTRATION_ROLE = "Admin"
+
+  supersetNode:
+    connections:
+      # Points to our custom infra templates — must match infra.postgres.serviceName and infra.redis.serviceName
+      db_host: "infra-postgres"
+      db_port: "5432"
+      db_user: superset
+      db_pass: superset
+      db_name: superset
+      db_type: "postgresql"
+      redis_host: "infra-redis"
+      redis_port: "6379"
+      redis_user: ""
+      redis_password: superset
+      redis_cache_db: "1"
+      redis_celery_db: "0"
+      redis_ssl:
+        enabled: false
+        ssl_cert_reqs: CERT_NONE
+
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-connect-timeout: "300"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+      nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    path: /
+    pathType: ImplementationSpecific
+    hosts:
+      - superset.192.168.49.2.nip.io
+    tls:
+      - secretName: superset-tls-secret
+        hosts:
+          - superset.192.168.49.2.nip.io
+
+  # Disable built-in postgresql and redis — we use our custom infra templates instead
+  postgresql:
+    enabled: false
+
+  redis:
+    enabled: false
+
+# Global settings
+global:
+  namespace: trino

@@ -1,0 +1,31 @@
+{{- if .Values.infra.redis.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "superset-trino-keycloak.redisServiceName" . }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "superset-trino-keycloak.redisServiceName" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "superset-trino-keycloak.redisServiceName" . }}
+    spec:
+      containers:
+        - name: redis
+          image: "{{ .Values.infra.redis.image.repository }}:{{ .Values.infra.redis.image.tag }}"
+          imagePullPolicy: {{ .Values.infra.redis.image.pullPolicy }}
+          ports:
+            - containerPort: 6379
+          command: ["redis-server"]
+          args: ["--requirepass", "$(REDIS_PASSWORD)"]
+          env:
+            - name: REDIS_PASSWORD
+              value: {{ .Values.infra.redis.security.password }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+{{- end }}

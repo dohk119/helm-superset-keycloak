@@ -1,0 +1,15 @@
+{{- if .Values.infra.postgres.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "superset-trino-keycloak.postgresServiceName" . }}-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.infra.postgres.storage.size }}
+  {{- if .Values.infra.postgres.storage.className }}
+  storageClassName: {{ .Values.infra.postgres.storage.className }}
+  {{- end }}
+{{- end }}
